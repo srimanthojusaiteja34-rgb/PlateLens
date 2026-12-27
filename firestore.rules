@@ -1,0 +1,145 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonNegNumber(val, maxVal) {
+      return val is number && val >= 0 && val <= maxVal;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             data.calorieGoal is number && data.calorieGoal >= 500 && data.calorieGoal <= 10000 &&
+             data.proteinGoalG is number && data.proteinGoalG >= 10 && data.proteinGoalG <= 500 &&
+             data.carbsGoalG is number && data.carbsGoalG >= 10 && data.carbsGoalG <= 1000 &&
+             data.fatGoalG is number && data.fatGoalG >= 10 && data.fatGoalG <= 400 &&
+             data.fiberGoalG is number && data.fiberGoalG >= 5 && data.fiberGoalG <= 150 &&
+             data.sugarLimitG is number && data.sugarLimitG >= 0 && data.sugarLimitG <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMealEntry(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.foodName is string && data.foodName.size() >= 1 && data.foodName.size() <= 120 &&
+             data.cuisine is string && data.cuisine.size() <= 60 &&
+             data.mealType in ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'] &&
+             data.dateKey is string && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.servingWeightG is number && data.servingWeightG > 0 && data.servingWeightG <= 10000 &&
+             data.portionMultiplier is number && data.portionMultiplier > 0 && data.portionMultiplier <= 20 &&
+             data.portionLabel is string && data.portionLabel.size() <= 80 &&
+             isNonNegNumber(data.calories, 15000) &&
+             isNonNegNumber(data.proteinG, 1000) &&
+             isNonNegNumber(data.carbsG, 2000) &&
+             isNonNegNumber(data.fatG, 1000) &&
+             isNonNegNumber(data.fiberG, 500) &&
+             isNonNegNumber(data.sugarG, 1000) &&
+             data.confidence in ['HIGH', 'MEDIUM', 'LOW'] &&
+             data.source in ['AI_ESTIMATE', 'OPEN_FOOD_FACTS', 'USER_EDITED'] &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.hasMissingNutrients is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'calorieGoal', 'proteinGoalG',
+                         'carbsGoalG', 'fatGoalG', 'fiberGoalG', 'sugarLimitG',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'calorieGoal', 'proteinGoalG',
+                         'carbsGoalG', 'fatGoalG', 'fiberGoalG', 'sugarLimitG',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'calorieGoal', 'proteinGoalG',
+                         'carbsGoalG', 'fatGoalG', 'fiberGoalG', 'sugarLimitG',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /meals/{mealId} {
+        allow get: if isOwner(userId) && isValidId(mealId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(mealId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'foodName', 'cuisine', 'mealType', 'dateKey',
+                           'servingWeightG', 'portionMultiplier', 'portionLabel',
+                           'calories', 'proteinG', 'carbsG', 'fatG', 'fiberG', 'sugarG',
+                           'confidence', 'source', 'hasMissingNutrients',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'foodName', 'cuisine', 'mealType', 'dateKey',
+                           'servingWeightG', 'portionMultiplier', 'portionLabel',
+                           'calories', 'proteinG', 'carbsG', 'fatG', 'fiberG', 'sugarG',
+                           'confidence', 'source', 'notes', 'hasMissingNutrients',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMealEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(mealId) &&
+                         isValidMealEntry(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'foodName', 'cuisine', 'mealType', 'dateKey',
+                           'servingWeightG', 'portionMultiplier', 'portionLabel',
+                           'calories', 'proteinG', 'carbsG', 'fatG', 'fiberG', 'sugarG',
+                           'confidence', 'source', 'notes', 'hasMissingNutrients',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(mealId);
+      }
+    }
+  }
+}

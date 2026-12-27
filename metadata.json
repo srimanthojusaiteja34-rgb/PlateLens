@@ -1,0 +1,6 @@
+{
+  "name": "PlateLens",
+  "description": "Global AI food recognition and nutrition tracker for dishes from every cuisine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
